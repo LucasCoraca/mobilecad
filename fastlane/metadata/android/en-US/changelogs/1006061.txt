@@ -1,0 +1,1 @@
+• Hiding a part container (App::Part, e.g. the parts of an imported STEP assembly) in the feature list now hides everything inside it in the 3D view, at any depth, as on the desktop.

@@ -442,7 +442,11 @@ class AppState(private val ctx: Context) {
         val objs = objects()
         val tObjs = System.currentTimeMillis() - t0; var tPrep = 0L; var tTess = 0L; var tMem = 0L
         val byName = objs.associateBy { it.name }
-        val hiddenBodies = objs.filter { it.type == "PartDesign::Body" && !it.visible }.flatMap { it.group }.toHashSet()
+        // as FreeCAD's GeoFeatureGroups (Body, App::Part, Assembly) hold their children in their own scene graph: hiding
+        // the container hides everything inside it, at any depth (a STEP import nests App::Parts)
+        val hiddenBodies = HashSet<String>().also { h ->
+            val todo = ArrayDeque(objs.filter { it.type in GEO_GROUPS && !it.visible }.flatMap { it.group })
+            while (todo.isNotEmpty()) { val n = todo.removeFirst(); if (h.add(n)) byName[n]?.let { todo.addAll(it.group) } } }
         val shown = objs.filter { (it.hasShape || it.invalid) && it.visible && displayable(it, byName, hiddenBodies) }   // a failed feature has no shape, but shows its ghost
         // a failed feature keeps the model on screen: its last good predecessor, drawn as a red ghost
         val gh = shown.filter { it.invalid }.mapNotNull { o -> (call("last_good", mapOf("name" to o.name)) as? String)?.let { o.name to it } }.toMap()
@@ -499,6 +503,8 @@ class AppState(private val ctx: Context) {
         after()
         if (gcSoon) { gcSoon = false; scope.launch { kotlinx.coroutines.delay(1500); System.gc() } }
     }
+
+    private val GEO_GROUPS = setOf("PartDesign::Body", "App::Part", "Assembly::AssemblyObject")
 
     /** FreeCAD draws features, not their containers: a Body/Part's shape is its Tip's, already shown by the feature. */
     private fun displayable(o: FcObject, byName: Map<String, FcObject>, hiddenBodies: Set<String>): Boolean {
