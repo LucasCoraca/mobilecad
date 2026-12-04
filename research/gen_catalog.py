@@ -74,6 +74,36 @@ for n, r in _cpp_resources().items():
     c = cmds.setdefault(n, {})
     for k, v in r.items():
         if not c.get(k) or (k == 'sMenuText' and c[k].strip('"') in (n, n.split('_', 1)[-1])): c[k] = v
+
+# keyboard shortcuts (C++ sAccel, Python GetResources()['Accel']): the app runs them from a hardware keyboard as the
+# desktop does.  QKeySequence standard keys are spelled as Qt gives them on Linux.
+_QKS = {'Undo': 'Ctrl+Z', 'Redo': 'Ctrl+Y', 'Save': 'Ctrl+S', 'SaveAs': 'Ctrl+Shift+S', 'Open': 'Ctrl+O', 'New': 'Ctrl+N',
+        'Copy': 'Ctrl+C', 'Cut': 'Ctrl+X', 'Paste': 'Ctrl+V', 'Print': 'Ctrl+P', 'Close': 'Ctrl+W', 'ZoomIn': 'Ctrl++',
+        'ZoomOut': 'Ctrl+-', 'Refresh': 'F5', 'Quit': 'Ctrl+Q', 'HelpContents': 'F1', 'WhatsThis': 'Shift+F1',
+        'NextChild': 'Ctrl+Tab', 'Delete': 'Del', 'SelectAll': 'Ctrl+A'}
+def _accels():
+    acc = {}
+    for dp, _, fs in os.walk(os.path.join(root, 'src')):
+        for f in fs:
+            fp = os.path.join(dp, f)
+            if f.endswith('.cpp'):
+                t = open(fp, errors='ignore').read()
+                if 'sAccel' not in t: continue
+                for m in re.finditer(r'(\w+)::\1\([^)]*\)\s*:\s*(?:Gui::)?\w+\(\s*"(\w+)"\s*\)\s*\{(.{0,4000}?)\n\}', _named_ctor(t), re.S):
+                    a = re.search(r'sAccel\s*=\s*(?:"([^"]*)"|keySequenceToAccel\(\s*QKeySequence::(\w+)\s*\))', m.group(3))
+                    if a and (a.group(1) or _QKS.get(a.group(2) or '')): acc[m.group(2)] = a.group(1) or _QKS[a.group(2)]
+            elif f.endswith('.py'):
+                t = open(fp, errors='ignore').read()
+                if 'Accel' not in t: continue
+                cls = {}
+                for m in re.finditer(r'^class (\w+)[^\n]*\n(.*?)(?=^class |\Z)', t, re.S | re.M):
+                    a = re.search(r'["\']Accel["\']\s*:\s*["\']([^"\']+)["\']', m.group(2))
+                    if a: cls[m.group(1)] = a.group(1)
+                for m in re.finditer(r'addCommand\(\s*["\'](\w+)["\']\s*,\s*(\w+)\(', t):
+                    if m.group(2) in cls: acc[m.group(1)] = cls[m.group(2)]
+    acc.setdefault('Std_Delete', 'Del')
+    return acc
+ACCEL = _accels()
 cat = json.load(open(os.path.join(research, 'FREECAD_COMMANDS.json')))
 os.makedirs(os.path.join(assets, 'icons'), exist_ok=True)
 svg = {}
@@ -109,6 +139,7 @@ def add(name):
     c = cmds.get(name, {})
     out_cmds[name] = {'label': unwrap(c.get('sMenuText') or name.split('_', 1)[-1]).replace('&', '').replace('…', '...'),
                       'tip': unwrap(c.get('sToolTipText') or '').replace('\\n', ' '), 'icon': icon(name), 'group': c.get('group') or []}
+    if ACCEL.get(name): out_cmds[name]['accel'] = re.sub(r'\s*,\s*', ', ', ACCEL[name].strip())
     for m in out_cmds[name]['group']: add(m)
 wbs = []
 for wb, names in cat.items():

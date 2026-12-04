@@ -135,6 +135,8 @@ class AppState(private val ctx: Context) {
     /** Std_TextureMapping: object -> texture image.  Std_ViewLoadImage: the image shown in the image viewer. */
     val textures = androidx.compose.runtime.mutableStateMapOf<String, android.graphics.Bitmap>()
     var imageView by mutableStateOf<android.graphics.Bitmap?>(null)
+    /** Help ▸ Keyboard and mouse is open. */
+    var inputHelp by mutableStateOf(false)
     /** 3D view background (View preferences): 0 plain, 1 linear gradient, 2 radial gradient. */
     var background by mutableStateOf(0)
     val transparent = androidx.compose.runtime.mutableStateListOf<String>()

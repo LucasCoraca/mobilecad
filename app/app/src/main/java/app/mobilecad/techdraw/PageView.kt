@@ -234,7 +234,19 @@ class PageView(ctx: Context, private val app: AppState) : View(ctx) {
     private var dragItem: String? = null; private var dragDx = 0.0; private var dragDy = 0.0
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
 
+    /** Mouse wheel: zoom at the pointer. */
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER) && e.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (v != 0f) { zoomAt(e.x, e.y, Math.pow(1.2, v.toDouble()).toFloat()); return true }
+        }
+        return super.onGenericMotionEvent(e)
+    }
+    /** Zoom by [f] (scale factor) keeping the page point under (x, y) in place. */
+    fun zoomAt(x: Float, y: Float, f: Float) { ox = x - (x - ox) * f; oy = y - (y - oy) * f; k *= f; invalidate() }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL) return onGenericMotionEvent(e)     // the wheel, through Compose's AndroidView
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downT = SystemClock.uptimeMillis(); moved = false
                 // drag starts on an already selected whole item (view / dimension / balloon / annotation)

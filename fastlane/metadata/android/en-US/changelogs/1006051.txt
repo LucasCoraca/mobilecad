@@ -1,0 +1,5 @@
+• Mouse and keyboard, as on the desktop: left click selects (Ctrl or Shift adds), double click edits, left drag rotates, right or middle drag pans, the wheel zooms at the pointer, right click opens the context menu (in a sketch it finishes the shape and puts the tool down).
+• FreeCAD's keyboard shortcuts work: V, F fits all, 0–6 set the views, G, L draws a line in a sketch, Ctrl+Z / Ctrl+Y, Del deletes, Esc leaves a tool, dialog or sketch, Enter finishes a polyline; menus show each shortcut.
+• Value fields take typed numbers and operators from a keyboard; Enter accepts, Esc cancels.
+• Tools show a tooltip with their shortcut when the mouse rests on them.
+• Help ▸ Keyboard and mouse lists all of it.

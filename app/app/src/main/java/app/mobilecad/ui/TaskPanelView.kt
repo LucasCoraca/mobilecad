@@ -172,7 +172,7 @@ private fun Node(app: AppState, n: JSONObject, ev: (Int, String, Any?) -> Unit) 
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(if (cur in 0 until items.length()) items.getString(cur) else "", Modifier.weight(1f, fill = false), color = OS.Navy, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Default.ArrowDropDown, null, tint = OS.Steel) }
-                DropdownMenu(open, { open = false }) { for (i in 0 until items.length()) DropdownMenuItem({ Text(items.getString(i)) }, { open = false; ev(id, "set", i) }) }
+                Menu(open, { open = false }) { for (i in 0 until items.length()) DropdownMenuItem({ Text(items.getString(i)) }, { open = false; ev(id, "set", i) }) }
             } }
         }
         "list" -> {

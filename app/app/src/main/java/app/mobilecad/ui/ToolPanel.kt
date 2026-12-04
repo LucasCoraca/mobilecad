@@ -77,7 +77,7 @@ fun ToolPanel(cat: Catalog, toolset: ToolsetDef, isAvailable: (String) -> Boolea
 }
 
 @Composable
-fun ToolTile(cat: Catalog, c: FcCommand, available: Boolean, onClick: () -> Unit) {
+fun ToolTile(cat: Catalog, c: FcCommand, available: Boolean, onClick: () -> Unit) = HoverTip(c.label + (if (c.accel.isNotBlank()) "  (${c.accel})" else "") + (if (c.tip.isNotBlank() && c.tip != c.label) "\n" + c.tip else "")) {
     Column(Modifier.width(78.dp).height(80.dp).clickable(onClick = onClick).alpha(if (available) 1f else 0.38f).padding(3.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // group commands without their own pixmap show their first member's icon, as FreeCAD's toolbar button does

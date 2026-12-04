@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.verticalScroll
 import app.mobilecad.freecad.AppState
 import app.mobilecad.freecad.MobileCommands
 import app.mobilecad.freecad.StdCommands
@@ -20,6 +21,9 @@ sealed class MenuNode { class Cmd(val id: String) : MenuNode(); class Sub(val ti
 object MainMenu {
     private fun m(vararg ids: String): List<MenuNode> = ids.map { if (it == "-") MenuNode.Sep else MenuNode.Cmd(it) }
     private fun sub(t: String, vararg n: Any): MenuNode.Sub = MenuNode.Sub(t, n.flatMap { if (it is MenuNode) listOf(it) else m(it as String) })
+
+    /** Help ▸ Keyboard and mouse (the app's own entry). */
+    const val INPUT_HELP = "MobileCAD_KeyboardMouse"
 
     val bar: List<MenuNode.Sub> = listOf(
         sub("File", "Std_New", "Std_Open", "Std_RecentFiles", "-", "Std_Save", "Std_SaveAs", "Std_SaveCopy", "Std_SaveAll", "Std_Revert", "-",
@@ -49,7 +53,7 @@ object MainMenu {
         sub("Macro", "Std_DlgMacroExecute", "-", "Std_DlgMacroExecuteDirect"),
         // FreeCAD's documentation and community; not its bug tracker / developer handbook, which are for FreeCAD itself
         sub("Help", "Std_FreeCADUserHub", "Std_FreeCADForum", "Std_PythonHelp", "-",
-            "Std_FreeCADWebsite", "Std_FreeCADDonation", "Std_OnlineHelp", "Std_OnlineHelpWebsite", "Std_About"),
+            "Std_FreeCADWebsite", "Std_FreeCADDonation", "Std_OnlineHelp", "Std_OnlineHelpWebsite", "-", INPUT_HELP, "Std_About"),
     )
 
     /** Every command id the menu shows (for the reachability check). */
@@ -60,19 +64,54 @@ object MainMenu {
 @Composable
 fun MainMenuDropdown(app: AppState, expanded: Boolean, onDismiss: () -> Unit) {
     var path by remember { mutableStateOf<List<MenuNode.Sub>>(emptyList()) }
-    DropdownMenu(expanded, { path = emptyList(); onDismiss() }) {
+    Menu(expanded, { path = emptyList(); onDismiss() }) {
         val items: List<MenuNode> = path.lastOrNull()?.items ?: MainMenu.bar
         if (path.isNotEmpty()) DropdownMenuItem({ Text("‹  ${tr(path.last().title)}", color = OS.Primary) }, { path = path.dropLast(1) })
         items.forEach { n ->
             when (n) {
                 is MenuNode.Sep -> HorizontalDivider(Modifier.padding(vertical = 2.dp), color = OS.Metal4)
                 is MenuNode.Sub -> DropdownMenuItem({ Text(tr(n.title)) }, { path = path + n }, trailingIcon = { Icon(Icons.Default.ChevronRight, null) })
-                is MenuNode.Cmd -> if (n.id !in StdCommands.notApplicable) {
+                is MenuNode.Cmd -> if (n.id == MainMenu.INPUT_HELP) DropdownMenuItem({ Text(tr("Keyboard and mouse"), fontSize = 14.sp) }, { path = emptyList(); onDismiss(); app.inputHelp = true },
+                        leadingIcon = { Spacer(Modifier.size(20.dp)) })
+                else if (n.id !in StdCommands.notApplicable) {
                     val c = app.catalog.cmd(n.id); val ok = MobileCommands.available(n.id)
+                    // the desktop shows each command's shortcut beside it
                     DropdownMenuItem({ Text(c?.label?.replace("&", "") ?: n.id, fontSize = 14.sp) }, { path = emptyList(); onDismiss(); app.run(n.id) }, enabled = ok,
+                        trailingIcon = c?.accel?.takeIf { it.isNotBlank() && ok }?.let { a -> { Text(a, fontSize = 12.sp, color = OS.Aluminum) } },
                         leadingIcon = { app.catalog.icon(c?.icon)?.let { androidx.compose.foundation.Image(it, null, Modifier.size(20.dp)) } ?: Spacer(Modifier.size(20.dp)) })
                 }
             }
         }
     }
+}
+
+/** Help ▸ Keyboard and mouse: how a mouse drives the view, and the shortcuts that work where the user is now. */
+@Composable
+fun InputHelpDialog(app: AppState) {
+    AppDialog(onDismissRequest = { app.inputHelp = false }, confirmButton = { TextButton({ app.inputHelp = false }) { Text(tr("Close")) } },
+        title = { Text(tr("Keyboard and mouse")) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                @Composable fun head(t: String) = Text(t, Modifier.padding(top = 10.dp, bottom = 4.dp), color = OS.Steel, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                @Composable fun row(k: String, what: String) = Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Text(k, Modifier.width(150.dp), color = OS.Primary, fontSize = 13.sp); Text(what, Modifier.weight(1f), color = OS.Navy, fontSize = 13.sp) }
+                head(tr("Mouse"))
+                row(tr("Left click"), tr("Select (Ctrl or Shift: add / remove); on nothing: clear the selection"))
+                row(tr("Double click"), tr("Edit the object"))
+                row(tr("Left drag"), tr("Rotate the view"))
+                row(tr("Right or middle drag"), tr("Pan"))
+                row(tr("Wheel"), tr("Zoom at the pointer"))
+                row(tr("Right click"), tr("Context menu; while drawing: finish the shape, then stop the tool"))
+                head(tr("Keys"))
+                row("Esc", tr("Finish the shape, stop the tool, close the dialog or sketch"))
+                row("Enter", tr("Finish the polyline, B-spline or Draft shape"))
+                row(tr("Del / Backspace"), tr("Delete the selection"))
+                row(tr("Arrow keys"), tr("Pan"))
+                row(tr("Page Up / Page Down"), tr("Zoom"))
+                row("Ctrl+Shift+Z", tr("Redo"))
+                head(if (app.sketch != null) tr("Shortcuts in the sketch") else tr("Shortcuts"))
+                Keys.table(app).entries.map { (seq, id) -> (app.catalog.cmd(id)?.label?.replace("&", "") ?: id) to seq.joinToString(", ") }
+                    .sortedBy { it.first.lowercase() }.forEach { (label, keys) -> row(keys, label) }
+            }
+        })
 }

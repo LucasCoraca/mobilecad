@@ -38,6 +38,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.mobilecad.freecad.AppState
 import app.mobilecad.freecad.SelRef
 import app.mobilecad.ui.OS
+import app.mobilecad.ui.Keys
 import app.mobilecad.ui.Shell
 import app.mobilecad.ui.XrLayout
 import kotlinx.coroutines.launch
@@ -105,6 +106,10 @@ class XrActivity : ComponentActivity() {
         nativeStartXr()
         syncScene()
     }
+
+    /** A keyboard paired with the headset: FreeCAD's shortcuts, as on a phone or tablet (ui/Keys). */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        (::app.isInitialized && Keys.dispatch(this, app, event)) || super.dispatchKeyEvent(event)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)

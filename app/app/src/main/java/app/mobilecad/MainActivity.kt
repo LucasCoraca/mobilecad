@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toArgb
 import app.mobilecad.freecad.AppState
 import app.mobilecad.i18n.Language
 import app.mobilecad.ui.Shell
+import app.mobilecad.ui.Keys
 import app.mobilecad.ui.OS
 import app.mobilecad.xr.XrActivity
 import app.mobilecad.xr.XrDevice
@@ -32,6 +33,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); if (::app.isInitialized) devScript(intent) }
 
     private lateinit var app: AppState
+    /** A hardware keyboard: FreeCAD's shortcuts (ui/Keys). */
+    /** The mouse wheel: what Compose does not use (its lists scroll) zooms the 3D view / drawing page under the pointer. */
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
+        super.dispatchGenericMotionEvent(ev) || (::app.isInitialized && Keys.wheel(app, ev))
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        (::app.isInitialized && Keys.dispatch(this, app, event)) || super.dispatchKeyEvent(event)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // on a headset MobileCAD starts in XR mode: the same app, in the room (XrActivity); everywhere else the 2D interface

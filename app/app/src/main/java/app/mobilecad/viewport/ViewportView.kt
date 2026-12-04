@@ -23,6 +23,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import app.mobilecad.sketch.SkCons
 import app.mobilecad.ui.OS
+import app.mobilecad.ui.Keys
 import app.mobilecad.i18n.tr
 
 /**
@@ -31,6 +32,9 @@ import app.mobilecad.i18n.tr
  *         long press precision pointer (60dp above finger) · 2-finger long press box select
  *  sketch: 1 finger draws (pointer 50dp above finger while dragging) · 2nd finger within 300ms cancels and pans · drag geometry
  *  both: 3 fingers orbit (the 3D rotation a sketch's one finger can't do; the NaviCube can be dragged too)
+ *  mouse (FreeCAD's Gesture navigation): left click selects (Ctrl / Shift adds), double click edits, left drag orbits, right
+ *         drag or middle drag pans, wheel zooms at the pointer, right click opens the context menu (in a sketch / Draft tool:
+ *         ends the shape, then puts the tool down); hovering preselects
  */
 private const val HALF_PI = (Math.PI / 2).toFloat()
 
@@ -211,7 +215,84 @@ class ViewportView(ctx: Context, private val app: AppState) : FrameLayout(ctx) {
     private fun centroidY(e: MotionEvent) = (0 until e.pointerCount).sumOf { e.getY(it).toDouble() }.toFloat() / e.pointerCount
     private fun readPts(e: MotionEvent) { p0x = e.getX(0); p0y = e.getY(0); if (e.pointerCount > 1) { p1x = e.getX(1); p1y = e.getY(1) } }
 
+    // ------------------------------------------------------------------ mouse
+    /** The current press is a mouse's (no long-press pointer, no finger offset, desktop click semantics). */
+    private var mouse = false
+    /** 2: right button held, 3: middle (pan); 0: none (the left button runs through the touch handling). */
+    private var mouseBtn = 0; private var mDownX = 0f; private var mDownY = 0f; private var mMoved = false
+
+    private fun mouseEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val b = e.buttonState
+                if (b and (MotionEvent.BUTTON_SECONDARY or MotionEvent.BUTTON_TERTIARY) != 0 && b and MotionEvent.BUTTON_PRIMARY == 0) {
+                    turntable = false; hoverEnd()
+                    mouseBtn = if (b and MotionEvent.BUTTON_TERTIARY != 0) 3 else 2; mDownX = e.x; mDownY = e.y; lastX = e.x; lastY = e.y; mMoved = false
+                    return true
+                }
+                mouseBtn = 0; return false
+            }
+            MotionEvent.ACTION_MOVE -> if (mouseBtn != 0) {
+                if (!mMoved && hypot(e.x - mDownX, e.y - mDownY) > slop) mMoved = true
+                if (mMoved) { icam.slide(e.x - lastX, e.y - lastY, 1f); refresh() }
+                lastX = e.x; lastY = e.y; return true
+            }
+            MotionEvent.ACTION_UP -> if (mouseBtn != 0) { val b = mouseBtn; mouseBtn = 0; if (b == 2 && !mMoved) rightClick(e.x, e.y); return true }
+            MotionEvent.ACTION_CANCEL -> if (mouseBtn != 0) { mouseBtn = 0; return true }
+            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> return true
+        }
+        return false
+    }
+
+    /** Right click: FreeCAD's context menu; while drawing (sketch, Draft) it ends the shape, then puts the tool down. */
+    private fun rightClick(x: Float, y: Float) {
+        val sk = sketch
+        when {
+            sk != null -> if (sk.hasPending()) sk.finishShape() else if (sk.tool != SketchTool.SELECT) sk.selectTool(SketchTool.SELECT)
+            app.draft != null -> app.finishDraft()
+            else -> onContextMenu(x, y)
+        }
+        refresh()
+    }
+
+    /** Left click, as on the desktop: picks replace the selection (Ctrl / Shift add or remove), a click on nothing clears
+     *  it, a double click on an object edits it (setEdit: its sketch or feature dialog). */
+    private fun mouseClick(e: MotionEvent, now: Long) {
+        val x = e.x; val y = e.y
+        val dbl = now - lastTapT < ViewConfiguration.getDoubleTapTimeout() && lastTap?.let { hypot(it.first - x, it.second - y) < slop } == true
+        val r = pick(x, y, 8 * dp)
+        lastTap = x to y; lastTapT = now
+        if (dbl && r != null && app.mate == null && app.edit == null) { lastTapT = -10_000L; app.openEditor(r.obj); return }
+        val add = e.metaState and (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_SHIFT_ON or android.view.KeyEvent.META_META_ON) != 0 || Keys.ctrl || Keys.shift
+        if (r == null) { if (!add && app.mate == null && app.edit?.activeQuery == null) { app.clearSelection(); app.refresh() }; return }
+        if (add || app.mate != null || app.edit?.activeQuery != null) app.select(r)
+        else { if (r in app.selection) app.selection.clear(); app.select(r, additive = false) }
+        sync()
+    }
+
+    /** Mouse wheel: zoom at the pointer (FreeCAD's "zoom at cursor"); forward zooms in. */
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (!xr && e.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER) && e.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (v != 0f) { turntable = false; zoomAt(e.x, e.y, Math.pow(1.2, -v.toDouble()).toFloat()); return true }
+        }
+        return super.onGenericMotionEvent(e)
+    }
+    /** Zoom by [f] (distance factor) keeping the point under (x, y) where it is. */
+    fun zoomAt(x: Float, y: Float, f: Float) {
+        val k = Camera.clampDist(cam.dist * f) / cam.dist
+        val ox = x - cam.w / 2f; val oy = y - cam.h / 2f
+        cam.slide(-ox * (1 - k), -oy * (1 - k), k); refresh()
+    }
+    /** Pan by screen pixels (arrow keys). */
+    fun panBy(dx: Float, dy: Float) { cam.slide(dx, dy, 1f); refresh() }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // a wheel turn delivered as a touch event (inside Compose most arrive through Keys.wheel instead)
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL) return onGenericMotionEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_HOVER_MOVE || e.actionMasked == MotionEvent.ACTION_HOVER_ENTER || e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) return onHoverEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) mouse = !xr && e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)
+        if (mouse && mouseEvent(e)) return true
         val now = SystemClock.uptimeMillis(); val sk = sketch
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -232,7 +313,7 @@ class ViewportView(ctx: Context, private val app: AppState) : FrameLayout(ctx) {
                     mode = Mode.MANIPULATOR; manipStartValue = app.manipulator!!.value; app.manipStart(app.manipulator!!)
                 } else {
                     dragComp = if (app.inAssembly && app.mate == null) pickFace(e.x, e.y)?.obj else null
-                    handler.removeCallbacks(longPress); handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                    handler.removeCallbacks(longPress); if (!mouse) handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -319,7 +400,8 @@ class ViewportView(ctx: Context, private val app: AppState) : FrameLayout(ctx) {
                     Mode.NONE -> if (!suppressTap && quick && app.draft != null) {
                         if (now - lastTapT < ViewConfiguration.getDoubleTapTimeout()) { app.draft?.let { t -> if (t.pts.isNotEmpty()) t.pts.removeAt(t.pts.size - 1) }; app.finishDraft(); lastTapT = -10_000L }
                         else { draftSnap(e.x, e.y)?.let { app.draftPoint(it) }; lastTapT = now }
-                    } else if (!suppressTap && quick) {
+                    } else if (!suppressTap && quick && mouse) mouseClick(e, now)
+                    else if (!suppressTap && quick) {
                         if (now - lastTapT < ViewConfiguration.getDoubleTapTimeout()) { app.clearSelection(); lastTapT = -10_000L; app.refresh() }
                         else { tapSelect(e.x, e.y); lastTapT = now }
                     }
@@ -666,7 +748,7 @@ class ViewportView(ctx: Context, private val app: AppState) : FrameLayout(ctx) {
     var xr = false
         set(v) { field = v; val vis = if (v) View.GONE else View.VISIBLE; gl.visibility = vis; overlay.visibility = vis; navi.visibility = vis }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (app.xr && !xr) xr = true }
-    private val fingerOffset get() = if (xr) 0f else 50 * dp
+    private val fingerOffset get() = if (xr || mouse) 0f else 50 * dp
     /** The virtual camera's image: 20 dp per degree (12 dp, the pick radius, is 0.6°: about what it is on a phone held at
      *  arm's length), the same angles at any distance. */
     private val xrPx get() = (900 * dp).toInt()

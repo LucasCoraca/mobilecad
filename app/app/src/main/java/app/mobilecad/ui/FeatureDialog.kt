@@ -296,7 +296,7 @@ private fun PropRow(p: FcProperty, activeQuery: String?, onQueryFocus: (String) 
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(p.value?.toString() ?: "", Modifier.weight(1f), color = OS.Navy); Icon(Icons.Default.ExpandMore, null, tint = OS.Steel)
                         }
-                        DropdownMenu(open, { open = false }) { p.enums.forEach { e -> DropdownMenuItem({ Text(e) }, { onSet(p, e); open = false }) } }
+                        Menu(open, { open = false }) { p.enums.forEach { e -> DropdownMenuItem({ Text(e) }, { onSet(p, e); open = false }) } }
                     }
                 }
             }

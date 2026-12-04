@@ -12,7 +12,7 @@ import org.json.JSONObject
 /** One FreeCAD command, as defined in FreeCAD's sources (see research/gen_catalog.py). [label] and [tip] are shown
  *  in the interface language (as the desktop's applyCommandData translates them); [enLabel] / [enTip] are FreeCAD's
  *  English texts. */
-class FcCommand(val id: String, val enLabel: String, val enTip: String, val icon: String?, val group: List<String>) {
+class FcCommand(val id: String, val enLabel: String, val enTip: String, val icon: String?, val group: List<String>, val accel: String = "") {
     val workbench: String get() = id.substringBefore('_')
     val label: String get() = Language.commandLabel(id, enLabel)
     val tip: String get() = Language.commandTip(id, enTip)
@@ -78,7 +78,7 @@ class Catalog private constructor(val source: String, val workbenches: List<FcWo
                 val label = if (raw == k || raw.isBlank()) k.substringAfter('_').removePrefix("Create").replace(Regex("([a-z])([A-Z])"), "$1 $2").let {
                     if (it.startsWith("Joint ")) it.removePrefix("Joint ") + " Joint" else it } else raw.replace("%1", "MobileCAD")   // "About %1"
                 cmds[k] = FcCommand(k, label, o.optString("tip"), if (o.isNull("icon")) null else o.optString("icon"),
-                    if (g == null) emptyList() else List(g.length()) { g.getString(it) })
+                    if (g == null) emptyList() else List(g.length()) { g.getString(it) }, o.optString("accel"))
             }
             val wa = j.getJSONArray("workbenches")
             val wbs = List(wa.length()) { i ->

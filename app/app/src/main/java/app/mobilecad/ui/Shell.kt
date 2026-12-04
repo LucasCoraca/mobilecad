@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -103,7 +105,7 @@ fun Shell(app: AppState) {
             app.mate != null -> app.cancelMate()
             app.taskPanel != null -> GuiCommands.panelButton(app, if (app.taskPanel?.optJSONArray("buttons")?.toString()?.contains("\"cancel\"") == true) "cancel" else "close")
             app.edit != null -> app.cancelEdit()
-            app.sketch != null -> app.leaveSketch(true)
+            app.sketch != null -> if (!Keys.sketchEscape(app)) app.leaveSketch(true)
             else -> (ctx as? android.app.Activity)?.moveTaskToBack(true)
         }
     }
@@ -271,9 +273,15 @@ fun Shell(app: AppState) {
         if (stage) app.partPicker?.let { parts -> PartPicker(app, parts) }
         if (stage) app.textPrompt?.let { tp -> var txt by remember(tp) { mutableStateOf(tp.initial) }
             AppDialog(onDismissRequest = { app.textPrompt = null }, title = { Text(tp.title) },
-                text = { OutlinedTextField(txt, { txt = it }, singleLine = !tp.multiline, minLines = if (tp.multiline) 4 else 1, maxLines = if (tp.multiline) 10 else 1) },
+                text = { val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+                    // focused at once, Enter accepts a one-line entry (a keyboard types straight in, as in a desktop dialog)
+                    OutlinedTextField(txt, { txt = it }, Modifier.focusRequester(fr), singleLine = !tp.multiline, minLines = if (tp.multiline) 4 else 1, maxLines = if (tp.multiline) 10 else 1,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = if (tp.multiline) androidx.compose.ui.text.input.ImeAction.Default else androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { app.textPrompt = null; tp.onAccept(txt) }))
+                    LaunchedEffect(fr) { runCatching { fr.requestFocus() } } },
                 confirmButton = { TextButton({ app.textPrompt = null; tp.onAccept(txt) }) { Text(tr("OK")) } },
                 dismissButton = { TextButton({ app.textPrompt = null }) { Text(tr("Cancel")) } }) }
+        if (stage && app.inputHelp) InputHelpDialog(app)
         if (stage) app.imageView?.let { bmp -> AppDialog(onDismissRequest = { app.imageView = null }, confirmButton = { TextButton({ app.imageView = null }) { Text(tr("Close")) } },
             title = { Text(tr("Image %1×%2", bmp.width, bmp.height)) },
             text = { var sc by remember(bmp) { mutableStateOf(1f) }; var off by remember(bmp) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -703,7 +711,7 @@ private fun ConstraintList(app: AppState, sk: SketchEditor, modifier: Modifier) 
                         if (k.type in dims) IconBtn(Icons.Default.Edit, tr("Edit value"), OS.Primary) { sk.editDimension(k) }
                         IconBtn(Icons.Default.MoreVert, tr("More"), OS.Steel) { menu = true }
                     }
-                    DropdownMenu(menu, { menu = false }) {
+                    Menu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(if (k.active) tr("Deactivate") else tr("Activate")) }, { menu = false; sk.toggleActive(k) })
                         if (k.type in dims) DropdownMenuItem({ Text(if (k.driving) tr("Make reference (driven)") else tr("Make driving")) }, { menu = false; sk.toggleDriving(k) })
                         DropdownMenuItem({ Text(tr("Rename")) }, { menu = false
@@ -807,6 +815,16 @@ private fun RollbackBar() {
 private fun toggleActiveBody(app: AppState, o: FcObject) =
     app.eng({ call("pd_toggle_active_body", mapOf("name" to o.name)) }) { app.refresh() }
 
+/** A mouse's right click (secondary button) on this element: the desktop's context menu. */
+@Composable
+fun Modifier.rightClick(onClick: () -> Unit): Modifier {
+    val cb = androidx.compose.runtime.rememberUpdatedState(onClick)
+    return pointerInput(Unit) { awaitPointerEventScope { while (true) {
+        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press && ev.buttons.isSecondaryPressed) { ev.changes.forEach { it.consume() }; cb.value() }
+    } } }
+}
+
 private class TreeLine(val o: FcObject, val depth: Int, val rolled: Boolean, val hasKids: Boolean, val open: Boolean)
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -815,8 +833,9 @@ private fun TreeRow(app: AppState, o: FcObject, depth: Int, menuOpen: Boolean, h
     val selected = app.selection.any { it.obj == o.name }
     Box {
         Row(Modifier.fillMaxWidth().height(40.dp).background(if (selected) OS.Cloud else OS.Surface)
+            .rightClick { setMenu(true) }
             .combinedClickable(onClick = { if (o.type == "TechDraw::DrawPage") { app.page = o.name; app.refreshPage() }
-                else if (o.type == "Spreadsheet::Sheet" && app.inSheet) { app.sheet = o.name; app.refreshSheet() } else { app.select(SelRef(o.name), additive = false); app.refresh() } }, onDoubleClick = { if (o.type == "PartDesign::Body") toggleActiveBody(app, o) else app.openEditor(o.name) }, onLongClick = { setMenu(true) })
+                else if (o.type == "Spreadsheet::Sheet" && app.inSheet) { app.sheet = o.name; app.refreshSheet() } else { app.select(SelRef(o.name), additive = Keys.ctrl || Keys.shift); app.refresh() } }, onDoubleClick = { if (o.type == "PartDesign::Body") toggleActiveBody(app, o) else app.openEditor(o.name) }, onLongClick = { setMenu(true) })
             .padding(start = (4 + depth * 18).dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             // FreeCAD's expand arrow
             Box(Modifier.size(24.dp).then(if (hasKids) Modifier.clickable {
@@ -837,7 +856,7 @@ private fun TreeRow(app: AppState, o: FcObject, depth: Int, menuOpen: Boolean, h
             // desktop's recompute marker on touched objects (they change on the next Recompute)
             else if (o.touched) Icon(Icons.Default.Refresh, tr("Needs recompute"), tint = OS.BlueMed, modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(menuOpen, { setMenu(false) }) {
+        Menu(menuOpen, { setMenu(false) }) {
             DropdownMenuItem({ Text(tr("Edit %1", o.label)) }, { setMenu(false); app.openEditor(o.name) })
             if (o.attachable) DropdownMenuItem({ Text(tr("Edit Attachment")) }, { setMenu(false); app.openEditor(o.name, attachment = true) })
             if (o.type == "PartDesign::Body") DropdownMenuItem({ Text(tr("Toggle active body")) }, { setMenu(false); toggleActiveBody(app, o) })
@@ -871,7 +890,7 @@ private fun TreeRow(app: AppState, o: FcObject, depth: Int, menuOpen: Boolean, h
 private fun ContextMenu(app: AppState, view: ViewportView?, dismiss: () -> Unit) {
     val faces = app.selection.filter { it.sub.startsWith("Face") }; val edges = app.selection.filter { it.sub.startsWith("Edge") }
     val sketches = app.selection.filter { app.obj(it.obj)?.type == "Sketcher::SketchObject" }
-    DropdownMenu(true, dismiss) {
+    Menu(true, dismiss) {
         @Composable fun item(label: String, id: String) = DropdownMenuItem({ Text(label) }, { dismiss(); app.run(id) })
         if (app.inAssembly) {
             item(tr("Fixed joint"), "Assembly_CreateJointFixed"); item(tr("Revolute joint"), "Assembly_CreateJointRevolute")
@@ -924,7 +943,7 @@ private fun ElementTabs(app: AppState) {
             // the active "More" workbench names the tab (BIM ▾, FEM ▾ ...)
             val moreActive = Workspaces.more.any { it.first == app.workspace.id }
             Tab(if (moreActive) "${tr(app.workspace.label)} ▾" else tr("More") + " ▾", moreActive) { more = true }
-            DropdownMenu(more, { more = false }) {
+            Menu(more, { more = false }) {
                 Workspaces.more.forEach { (id, label) ->
                     DropdownMenuItem({ Text(tr(label)) }, { more = false; app.switchWorkspace(id) })
                 }

@@ -339,6 +339,7 @@ object MobileCommands {
             wb == "Part" && n in partPrims -> s.createFeature(n) { call("part_primitive", mapOf("kind" to n)) as String }
             id in setOf("Part_Fuse", "Part_Common", "Part_Cut") ->
                 s.createFeature(n) { call("part_boolean", mapOf("kind" to n, "sel" to sel)) as String }
+            id == "Std_Delete" && sk != null -> sk.deleteSelected()
             id == "Std_Delete" -> { val names = s.selection.map { it.obj }.distinct(); s.selection.clear()
                 s.eng({ begin("Delete"); call("delete_objects", mapOf("names" to names)); commit() }) { s.refresh() } }
             id == "Std_ToggleVisibility" -> { val objs = s.selection.map { it.obj }.distinct().mapNotNull { s.obj(it) }

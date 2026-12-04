@@ -40,6 +40,23 @@ fun Numpad(title: String, initial: String, units: List<String>, onAccept: (Strin
         val hasUnit = units.any { t.endsWith(it) } || t.any { it.isLetter() }
         return if (hasUnit || unit.isEmpty()) t else "$t $unit"
     }
+    // a hardware keyboard types into it: digits, operators, unit letters; Enter accepts, Esc cancels
+    val accept = androidx.compose.runtime.rememberUpdatedState { onAccept(result()) }; val cancel = androidx.compose.runtime.rememberUpdatedState(onCancel)
+    androidx.compose.runtime.DisposableEffect(initial) {
+        val sink: (android.view.KeyEvent) -> Boolean = { e -> when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> { accept.value(); true }
+            android.view.KeyEvent.KEYCODE_ESCAPE -> { cancel.value(); true }
+            android.view.KeyEvent.KEYCODE_DEL -> { text = if (fresh) "" else text.dropLast(1); fresh = false; true }
+            android.view.KeyEvent.KEYCODE_FORWARD_DEL -> { text = ""; fresh = false; true }
+            else -> { val ch = e.unicodeChar.toChar()
+                when {
+                    e.isCtrlPressed || e.isAltPressed -> false
+                    ch in "+-*/" -> { type(" $ch "); true }
+                    ch == ',' -> { type("."); true }
+                    ch.isLetterOrDigit() || ch in ".()^ °" -> { type(ch.toString()); true }
+                    else -> false } } } }
+        Keys.sinks.add(sink); onDispose { Keys.sinks.remove(sink) }
+    }
     // key height follows the screen so the pad fits in landscape on phones (5 rows + the value field)
     val keyH = ((Screen.height - 150.dp) / 5).coerceIn(36.dp, 52.dp)
     Column(modifier.then(if (Screen.compact) Modifier.widthIn(max = 420.dp).fillMaxWidth() else Modifier.width(320.dp)).shadow(10.dp, RoundedCornerShape(8.dp)).background(OS.Surface, RoundedCornerShape(8.dp)).padding(12.dp)) {
@@ -49,7 +66,7 @@ fun Numpad(title: String, initial: String, units: List<String>, onAccept: (Strin
             Text(text.ifEmpty { " " }, Modifier.weight(1f), fontSize = 22.sp, color = if (fresh) OS.Aluminum else OS.Navy, maxLines = 1)
             if (units.isNotEmpty()) Box {
                 Text(unit, Modifier.clickable { unitMenu = true }.background(OS.Metal5, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp), color = OS.Primary, fontWeight = FontWeight.Medium)
-                DropdownMenu(unitMenu, { unitMenu = false }) { units.forEach { u -> DropdownMenuItem({ Text(u) }, { unit = u; unitMenu = false }) } }
+                Menu(unitMenu, { unitMenu = false }) { units.forEach { u -> DropdownMenuItem({ Text(u) }, { unit = u; unitMenu = false }) } }
             }
         }
         Row {
