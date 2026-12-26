@@ -2,6 +2,16 @@
 
 CAD for Android phones, tablets and XR headsets, built on [FreeCAD](https://www.freecad.org)'s modelling engine with a touch-first interface.
 
+> [!NOTE]
+> **Development is paused for a while.**
+> I was recently in a serious traffic accident and I'm now recovering. Updates and replies to issues will be slower than usual for some time.
+>
+> The project is not abandoned, and I plan to come back to it as soon as I can. Please keep reporting bugs and sharing ideas in the issues. I'll read everything when I'm back.
+>
+> Thank you for your patience and support.
+>
+> Lucas, December 2026
+
 **[Website](https://lucascoraca.github.io/mobilecad/)** · **[Download the latest APK](https://github.com/LucasCoraca/mobilecad/releases/latest)** · Android 8 or newer, about 1 GB free space
 
 ![MobileCAD on a tablet](docs/screens/tablet-partdesign.jpg)
